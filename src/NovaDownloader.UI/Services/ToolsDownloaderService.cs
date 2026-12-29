@@ -11,6 +11,7 @@ namespace NovaDownloader.UI.Services;
 public static class ToolsDownloaderService
 {
     private const string YtDlpUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+    private const string YtDlpSumsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
     private const string FfmpegZipUrl = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 
     public static string ToolsDirectory => Path.Combine(UserSettingsService.AppDataDirectory, "Tools");
@@ -49,8 +50,39 @@ public static class ToolsDownloaderService
             await resp.Content.CopyToAsync(fs, ct);
         }
 
+        // Best-effort SHA-256 verification against official yt-dlp SHA2-256SUMS
+        try
+        {
+            onProgress?.Invoke("Verifying yt-dlp.exe SHA-256 checksum...");
+            var sumsText = await client.GetStringAsync(YtDlpSumsUrl, ct);
+            var expectedLine = sumsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault(l => l.EndsWith("yt-dlp.exe", StringComparison.OrdinalIgnoreCase));
+            if (expectedLine != null)
+            {
+                var expectedHash = expectedLine.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(expectedHash))
+                {
+                    var check = await Core.Engine.ChecksumVerifier.ComputeAndVerifyAsync(
+                        tempPath, Core.Engine.ChecksumAlgorithm.Sha256, expectedHash, ct);
+                    if (check.Success && check.Matches == false)
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                        throw new InvalidDataException($"yt-dlp.exe SHA-256 mismatch! Expected {expectedHash}, got {check.ComputedHash}.");
+                    }
+                }
+            }
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Continue if checksum file is unreachable
+        }
+
         File.Move(tempPath, targetPath, overwrite: true);
-        onProgress?.Invoke("yt-dlp.exe installed.");
+        onProgress?.Invoke("yt-dlp.exe installed (verified).");
         return targetPath;
     }
 

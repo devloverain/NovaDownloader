@@ -251,6 +251,20 @@
                                     <CheckBox x:Name="DaySun" Content="Sun" Foreground="#CBD5E1"/>
                                 </WrapPanel>
                             </Grid>
+
+                            <!-- Per-Queue Speed Limit & Post-Queue Action -->
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="90"/>
+                                    <ColumnDefinition Width="95"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Speed Limit" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBox x:Name="QueueSpeedLimitBox" Grid.Column="1" Style="{StaticResource SchedInput}" Height="26" Text="0" ToolTip="KB/s (0 = unlimited)"/>
+                                <TextBlock Grid.Column="2" Text="KB/s  •  When done:" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" Margin="8,0,8,0"/>
+                                <ComboBox x:Name="PostActionComboBox" Grid.Column="3" Height="26"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 

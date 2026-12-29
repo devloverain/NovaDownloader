@@ -180,6 +180,7 @@
                         <RadioButton x:Name="TabFolders" Content="📁  Folders &amp; Types" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                         <RadioButton x:Name="TabNetwork" Content="⚡  Speed &amp; Network" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                         <RadioButton x:Name="TabTools" Content="🌐  Browser &amp; Tools" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
+                        <RadioButton x:Name="TabAdvanced" Content="🧩  Advanced" Style="{StaticResource NavTabStyle}" Checked="NavTab_Checked"/>
                     </StackPanel>
                 </Border>
 
@@ -423,6 +424,76 @@
                                     </StackPanel>
 
                                     <TextBlock x:Name="ToolsFeedbackText" FontSize="11" Foreground="#94A3B8" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- TAB 5: ADVANCED -->
+                        <StackPanel x:Name="PanelAdvanced" Visibility="Collapsed">
+                            <Border Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="Clipboard &amp; Antivirus" Style="{StaticResource CardTitle}"/>
+                                    <CheckBox x:Name="ClipboardMonitorCheckBox" Content="Monitor clipboard for downloadable URLs, streams, and magnet links" Margin="0,0,0,8"/>
+                                    <CheckBox x:Name="AntivirusScanCheckBox" Content="Scan completed downloads with Windows Defender (or custom CLI)" Margin="0,0,0,8"/>
+                                    <TextBox x:Name="CustomAvPathBox" Style="{StaticResource OptInput}" ToolTip="Optional custom scanner executable path (leave blank for Windows Defender MpCmdRun.exe)"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="Video Extras (yt-dlp)" Style="{StaticResource CardTitle}"/>
+                                    <CheckBox x:Name="YtDlpSubsCheckBox" Content="Download and embed subtitles (en, fa, ar)" Margin="0,0,0,6"/>
+                                    <CheckBox x:Name="YtDlpChaptersCheckBox" Content="Embed chapters" Margin="0,0,0,6"/>
+                                    <CheckBox x:Name="YtDlpSponsorBlockCheckBox" Content="Remove sponsor segments (SponsorBlock)"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="Appearance &amp; Language" Style="{StaticResource CardTitle}"/>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="120"/>
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0" x:Name="LightThemeCheckBox" Content="Light theme" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="AccentCombo" Height="28" Margin="8,0"/>
+                                        <ComboBox Grid.Column="2" x:Name="LanguageCombo" Height="28"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource CardBorder}">
+                                <StackPanel>
+                                    <TextBlock Text="Hugging Face AI Models &amp; Local MCP / CLI" Style="{StaticResource CardTitle}"/>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="95"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="HF Mirror:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1" x:Name="HfMirrorBox" Style="{StaticResource OptInput}"/>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="95"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="HF Token:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1" x:Name="HfTokenBox" Style="{StaticResource OptInput}" ToolTip="Optional token for gated/private models"/>
+                                    </Grid>
+                                    <CheckBox x:Name="EnableMcpCheckBox" Content="Enable loopback-only MCP / CLI HTTP server (127.0.0.1)" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="95"/>
+                                            <ColumnDefinition Width="85"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Port / Token:" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1" x:Name="McpPortBox" Style="{StaticResource OptInput}" Margin="0,0,6,0"/>
+                                        <TextBox Grid.Column="2" x:Name="McpTokenBox" Style="{StaticResource OptInput}" ToolTip="Bearer token required for API calls"/>
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -13,4 +13,7 @@ public interface IDownloadEngine : IDisposable
     Task InitializeTaskAsync(DownloadTask task, CancellationToken cancellationToken = default);
 
     Task DownloadAsync(DownloadTask task, CancellationToken cancellationToken = default);
+
+    Task<bool> RefreshUrlAsync(DownloadTask task, string newUrl, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
 }

@@ -131,6 +131,7 @@ public class QueueSchedulerService : IDisposable
     {
         var queue = GetQueueOrDefault(queueId);
         queue.IsRunning = true;
+        _queueManager.SetQueueSpeedLimit(queue.Id, queue.SpeedLimitKBps > 0 ? queue.SpeedLimitKBps * 1024L : 0);
 
         if (!_queueManager.IsRunning)
             await _queueManager.StartAsync();
@@ -252,6 +253,10 @@ public class QueueSchedulerService : IDisposable
             if (!remainingActiveOrWaiting)
             {
                 queue.IsRunning = false;
+                if (queue.PostAction != PostQueueAction.None)
+                {
+                    PowerActionService.Execute(queue.PostAction, queue.PostActionCommand, _onStatus);
+                }
             }
         }
         finally
@@ -352,6 +357,11 @@ public class QueueSchedulerService : IDisposable
         catch
         {
             // Ignore save failures
+        }
+
+        foreach (var q in Queues)
+        {
+            _queueManager.SetQueueSpeedLimit(q.Id, q.SpeedLimitKBps > 0 ? q.SpeedLimitKBps * 1024L : 0);
         }
 
         QueuesChanged?.Invoke(this, EventArgs.Empty);

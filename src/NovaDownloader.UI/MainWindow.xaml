@@ -89,6 +89,14 @@
                     <MenuItem Header="Unfinished" Command="{Binding SelectCategoryCommand}" CommandParameter="Unfinished"/>
                     <MenuItem Header="Finished" Command="{Binding SelectCategoryCommand}" CommandParameter="Finished"/>
                 </MenuItem>
+                <MenuItem Header="_Tools">
+                    <MenuItem Header="Site Grabber..." Command="{Binding OpenSiteGrabberCommand}"/>
+                    <MenuItem Header="URL Pattern / .TXT Import..." Command="{Binding OpenPatternBatchCommand}"/>
+                    <MenuItem Header="Hugging Face Models..." Command="{Binding OpenHuggingFaceCommand}"/>
+                    <MenuItem Header="LAN Share (Wi-Fi)..." Command="{Binding OpenLanShareCommand}"/>
+                    <Separator/>
+                    <MenuItem Header="Mini Drop Zone Window" Command="{Binding ToggleMiniWindowCommand}"/>
+                </MenuItem>
                 <MenuItem Header="_Options">
                     <MenuItem Header="Settings..." Command="{Binding OptionsCommand}"/>
                     <MenuItem Header="Browser Integration..." Command="{Binding InstallExtensionCommand}"/>
@@ -385,6 +393,8 @@
                                           Stroke="#38BDF8" StrokeThickness="1.3" Stretch="Uniform" Width="13" Height="13"/>
                                 </MenuItem.Icon>
                             </MenuItem>
+                            <MenuItem Header="Refresh Download Address..." Command="{Binding RefreshUrlCommand}"/>
+                            <MenuItem Header="Verify Checksum (SHA-256)..." Command="{Binding VerifyChecksumCommand}"/>
                             <Separator/>
                             <MenuItem Header="Delete..." Command="{Binding DeleteCommand}">
                                 <MenuItem.Icon>

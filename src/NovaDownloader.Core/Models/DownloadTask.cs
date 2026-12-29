@@ -25,6 +25,23 @@ public class DownloadTask : INotifyPropertyChanged
     private string? _quality;
     private string? _category;
     private string _queueId = "main";
+    private string? _finalUrl;
+    private string? _etag;
+    private string? _lastModified;
+    private string? _cookies;
+    private string? _referer;
+    private string? _userAgent;
+    private string? _httpMethod;
+    private string? _postData;
+    private Dictionary<string, string>? _headers;
+    private List<string>? _mirrors;
+    private long _speedLimitBytesPerSec;
+    private string? _expectedChecksum;
+    private string? _checksumAlgorithm;
+    private string? _actualChecksum;
+    private bool? _checksumVerified;
+    private string? _scanStatus;
+    private int _activeConnections;
 
     public Guid Id
     {
@@ -181,6 +198,120 @@ public class DownloadTask : INotifyPropertyChanged
     public string FormattedLastTry => CreatedAt.ToLocalTime().ToString("h:mm tt");
 
     public bool IsExternalManaged { get; set; }
+
+    public string? FinalUrl
+    {
+        get => _finalUrl;
+        set => SetField(ref _finalUrl, value);
+    }
+
+    public string? ETag
+    {
+        get => _etag;
+        set => SetField(ref _etag, value);
+    }
+
+    public string? LastModified
+    {
+        get => _lastModified;
+        set => SetField(ref _lastModified, value);
+    }
+
+    public string? Cookies
+    {
+        get => _cookies;
+        set => SetField(ref _cookies, value);
+    }
+
+    public string? Referer
+    {
+        get => _referer;
+        set => SetField(ref _referer, value);
+    }
+
+    public string? UserAgent
+    {
+        get => _userAgent;
+        set => SetField(ref _userAgent, value);
+    }
+
+    public string? HttpMethod
+    {
+        get => _httpMethod;
+        set => SetField(ref _httpMethod, value);
+    }
+
+    public string? PostData
+    {
+        get => _postData;
+        set => SetField(ref _postData, value);
+    }
+
+    public Dictionary<string, string>? Headers
+    {
+        get => _headers;
+        set => SetField(ref _headers, value);
+    }
+
+    public List<string>? Mirrors
+    {
+        get => _mirrors;
+        set => SetField(ref _mirrors, value);
+    }
+
+    public long SpeedLimitBytesPerSec
+    {
+        get => _speedLimitBytesPerSec;
+        set => SetField(ref _speedLimitBytesPerSec, Math.Max(0, value));
+    }
+
+    public string? ExpectedChecksum
+    {
+        get => _expectedChecksum;
+        set => SetField(ref _expectedChecksum, value);
+    }
+
+    public string? ChecksumAlgorithm
+    {
+        get => _checksumAlgorithm;
+        set => SetField(ref _checksumAlgorithm, value);
+    }
+
+    public string? ActualChecksum
+    {
+        get => _actualChecksum;
+        set => SetField(ref _actualChecksum, value);
+    }
+
+    public bool? ChecksumVerified
+    {
+        get => _checksumVerified;
+        set => SetField(ref _checksumVerified, value);
+    }
+
+    public string? ScanStatus
+    {
+        get => _scanStatus;
+        set => SetField(ref _scanStatus, value);
+    }
+
+    [JsonIgnore]
+    public int ActiveConnections
+    {
+        get => _activeConnections;
+        set => SetField(ref _activeConnections, value);
+    }
+
+    [JsonIgnore]
+    public bool IsTorrent =>
+        (!string.IsNullOrWhiteSpace(Url) && Url.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase))
+        || (!string.IsNullOrWhiteSpace(Url) && Url.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase));
+
+    [JsonIgnore]
+    public bool IsFtp =>
+        !string.IsNullOrWhiteSpace(Url)
+        && (Url.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)
+            || Url.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase));
 
     [JsonIgnore]
     public string IncompleteFilePath => DestinationPath + ".novapart";

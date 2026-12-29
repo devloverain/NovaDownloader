@@ -26,6 +26,46 @@ public partial class DownloadCompletedDialog : Window
         OpenFileBtn.IsEnabled = exists;
         OpenWithBtn.IsEnabled = exists;
         OpenFolderBtn.IsEnabled = !string.IsNullOrWhiteSpace(_task.DestinationPath);
+        VerifyBtn.IsEnabled = exists;
+
+        if (!string.IsNullOrWhiteSpace(_task.ExpectedChecksum))
+            ExpectedHashBox.Text = _task.ExpectedChecksum;
+
+        var notes = new List<string>();
+        if (_task.ChecksumVerified == true) notes.Add("Checksum verified ✓");
+        else if (_task.ChecksumVerified == false) notes.Add("Checksum MISMATCH ✗");
+        if (!string.IsNullOrWhiteSpace(_task.ScanStatus)) notes.Add($"AV: {_task.ScanStatus}");
+        VerifyStatusText.Text = string.Join(" • ", notes);
+    }
+
+    private async void VerifyHashButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_task.DestinationPath) || !File.Exists(_task.DestinationPath)) return;
+        VerifyBtn.IsEnabled = false;
+        VerifyStatusText.Text = "Computing hash...";
+
+        var algoStr = (HashAlgoCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString();
+        var expected = ExpectedHashBox.Text.Trim();
+        var algo = Core.Engine.ChecksumVerifier.ParseAlgorithm(algoStr, expected);
+        var res = await Core.Engine.ChecksumVerifier.ComputeAndVerifyAsync(_task.DestinationPath, algo, expected);
+
+        if (res.Success)
+        {
+            _task.ActualChecksum = res.ComputedHash;
+            _task.ChecksumVerified = res.Matches;
+            VerifyStatusText.Text = res.Matches switch
+            {
+                true => $"MATCH ✓ ({algo}): {res.ComputedHash[..Math.Min(16, res.ComputedHash.Length)]}...",
+                false => $"MISMATCH ✗ ({algo}): {res.ComputedHash[..Math.Min(16, res.ComputedHash.Length)]}...",
+                null => $"{algo}: {res.ComputedHash}"
+            };
+            VerifyStatusText.ToolTip = res.ComputedHash;
+        }
+        else
+        {
+            VerifyStatusText.Text = $"Hash error: {res.ErrorMessage}";
+        }
+        VerifyBtn.IsEnabled = true;
     }
 
     private void OpenFileButton_Click(object sender, RoutedEventArgs e)

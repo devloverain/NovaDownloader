@@ -11,6 +11,9 @@ public interface IDownloadQueueManager : IDisposable
     bool IsRunning { get; }
 
     void RefreshNetworkClient();
+    void SetQueueSpeedLimit(string queueId, long bytesPerSecond);
+    void SetTaskSpeedLimit(Guid taskId, long bytesPerSecond);
+    Task<bool> RefreshTaskUrlAsync(Guid taskId, string newUrl, CancellationToken cancellationToken = default);
 
     event EventHandler<DownloadTask>? TaskAdded;
     event EventHandler<DownloadTask>? TaskStatusChanged;

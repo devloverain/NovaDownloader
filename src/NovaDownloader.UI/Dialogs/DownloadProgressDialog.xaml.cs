@@ -12,6 +12,7 @@ public partial class DownloadProgressDialog : Window
     private readonly Func<DownloadTask, Task> _onPause;
     private readonly Func<DownloadTask, Task> _onResume;
     private readonly Func<DownloadTask, Task>? _onCancel;
+    private readonly Func<DownloadTask, string, Task<bool>>? _onRefreshUrl;
     private bool _completionHandled;
 
     public Guid TaskId => _task.Id;
@@ -20,13 +21,15 @@ public partial class DownloadProgressDialog : Window
         DownloadTask task,
         Func<DownloadTask, Task> onPause,
         Func<DownloadTask, Task> onResume,
-        Func<DownloadTask, Task>? onCancel = null)
+        Func<DownloadTask, Task>? onCancel = null,
+        Func<DownloadTask, string, Task<bool>>? onRefreshUrl = null)
     {
         InitializeComponent();
         _task = task;
         _onPause = onPause;
         _onResume = onResume;
         _onCancel = onCancel;
+        _onRefreshUrl = onRefreshUrl;
 
         DataContext = _task;
         _task.PropertyChanged += Task_PropertyChanged;
@@ -69,6 +72,32 @@ public partial class DownloadProgressDialog : Window
         PauseResumeBtn.IsEnabled = !isCompleted;
         PauseResumeBtn.Content = (isPaused || isFailed) ? "Resume" : "Pause";
         OpenFolderBtn.IsEnabled = !string.IsNullOrWhiteSpace(_task.DestinationPath);
+        SegmentMap?.Refresh();
+    }
+
+    private async void RefreshUrlButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_onRefreshUrl == null) return;
+        var input = Microsoft.VisualBasic.Interaction.InputBox(
+            "Paste the fresh download URL (size must match to keep progress):",
+            "Refresh Download Address",
+            _task.Url);
+        if (string.IsNullOrWhiteSpace(input) || string.Equals(input.Trim(), _task.Url, StringComparison.Ordinal))
+            return;
+
+        try
+        {
+            var ok = await _onRefreshUrl(_task, input.Trim());
+            MessageBox.Show(
+                ok ? "Download address refreshed successfully." : "Could not probe the new URL.",
+                "Refresh URL",
+                MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Refresh failed: {ex.Message}", "Refresh URL", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private async void PauseResumeButton_Click(object sender, RoutedEventArgs e)

@@ -30,6 +30,7 @@ public partial class SchedulerDialog : Window
         _highlightedTasks = highlightedTasks?.Where(t => t.Status != DownloadStatus.Completed).ToList() ?? [];
 
         ConcurrencyComboBox.ItemsSource = Enumerable.Range(1, 10).ToList();
+        PostActionComboBox.ItemsSource = Enum.GetValues<PostQueueAction>();
         RefreshQueueList(initialQueueId ?? ScheduleQueue.MainQueueId);
     }
 
@@ -82,6 +83,8 @@ public partial class SchedulerDialog : Window
         DayFri.IsChecked = queue.DaysOfWeek.Contains(DayOfWeek.Friday);
         DaySat.IsChecked = queue.DaysOfWeek.Contains(DayOfWeek.Saturday);
         DaySun.IsChecked = queue.DaysOfWeek.Contains(DayOfWeek.Sunday);
+        QueueSpeedLimitBox.Text = queue.SpeedLimitKBps.ToString();
+        PostActionComboBox.SelectedItem = queue.PostAction;
 
         UpdateScheduleControlsVisibility();
         RefreshQueueFiles(queue);
@@ -170,6 +173,11 @@ public partial class SchedulerDialog : Window
         if (DaySat.IsChecked == true) days.Add(DayOfWeek.Saturday);
         if (DaySun.IsChecked == true) days.Add(DayOfWeek.Sunday);
         queue.DaysOfWeek = days;
+
+        if (int.TryParse(QueueSpeedLimitBox.Text.Trim(), out var qLimit) && qLimit >= 0)
+            queue.SpeedLimitKBps = qLimit;
+        if (PostActionComboBox.SelectedItem is PostQueueAction pAction)
+            queue.PostAction = pAction;
 
         _schedulerService.Save();
         return true;

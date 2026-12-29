@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using NovaDownloader.Core.Configuration;
 using NovaDownloader.Core.Engine;
 using NovaDownloader.Core.Models;
+using NovaDownloader.Core.Persistence;
 using NovaDownloader.Core.Utils;
 
 namespace NovaDownloader.Core.Queue;
@@ -13,6 +14,8 @@ public class DownloadQueueManager : IDownloadQueueManager
     private readonly IDownloadEngine _engine;
     private readonly DownloaderOptions _options;
     private readonly bool _ownsEngine;
+    private readonly FtpDownloader _ftpDownloader = new();
+    private SqliteTaskStore? _sqliteStore;
     private readonly List<DownloadTask> _tasks = [];
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _activeCts = new();
     private readonly Lock _taskLock = new();
@@ -67,6 +70,65 @@ public class DownloadQueueManager : IDownloadQueueManager
         if (_engine is MultiSegmentDownloader msd)
         {
             msd.RefreshHttpClient();
+        }
+    }
+
+    public void SetQueueSpeedLimit(string queueId, long bytesPerSecond)
+    {
+        if (_engine is MultiSegmentDownloader msd)
+        {
+            msd.SetQueueSpeedLimit(queueId, bytesPerSecond);
+        }
+    }
+
+    public void SetTaskSpeedLimit(Guid taskId, long bytesPerSecond)
+    {
+        DownloadTask? task;
+        lock (_taskLock)
+        {
+            task = _tasks.FirstOrDefault(t => t.Id == taskId);
+        }
+        if (task != null)
+            task.SpeedLimitBytesPerSec = Math.Max(0, bytesPerSecond);
+
+        if (_engine is MultiSegmentDownloader msd)
+        {
+            msd.SetTaskSpeedLimit(taskId, bytesPerSecond);
+        }
+    }
+
+    public async Task<bool> RefreshTaskUrlAsync(Guid taskId, string newUrl, CancellationToken cancellationToken = default)
+    {
+        DownloadTask? task;
+        lock (_taskLock)
+        {
+            task = _tasks.FirstOrDefault(t => t.Id == taskId);
+        }
+        if (task == null) return false;
+
+        var ok = await _engine.RefreshUrlAsync(task, newUrl, cancellationToken);
+        if (ok)
+        {
+            await SaveStateAsync();
+            TaskStatusChanged?.Invoke(this, task);
+        }
+        return ok;
+    }
+
+    private SqliteTaskStore? GetOrCreateSqliteStore()
+    {
+        if (!_options.UseSqlitePersistence) return null;
+        if (_sqliteStore != null) return _sqliteStore;
+        try
+        {
+            var jsonPath = _options.StateFilePath;
+            var dbPath = Path.ChangeExtension(jsonPath, ".db");
+            _sqliteStore = new SqliteTaskStore(dbPath);
+            return _sqliteStore;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -169,6 +231,10 @@ public class DownloadQueueManager : IDownloadQueueManager
         };
 
         await _engine.InitializeTaskAsync(task, cancellationToken);
+        if (task.IsFtp)
+        {
+            // FtpDownloader probes during download; keep URL ready
+        }
         AddTask(task);
         return task;
     }
@@ -383,15 +449,46 @@ public class DownloadQueueManager : IDownloadQueueManager
             try
             {
                 TaskStatusChanged?.Invoke(this, task);
-                await _engine.DownloadAsync(task, taskCts.Token);
+                if (task.IsFtp)
+                {
+                    var globalLimiter = (_engine as MultiSegmentDownloader)?.GlobalLimiter;
+                    await _ftpDownloader.DownloadAsync(task, globalLimiter, taskCts.Token);
+                    if (task.Status == DownloadStatus.Completed)
+                    {
+                        await VerifyExpectedChecksumIfSetAsync(task);
+                        TaskCompleted?.Invoke(this, task);
+                        TaskStatusChanged?.Invoke(this, task);
+                    }
+                }
+                else
+                {
+                    await _engine.DownloadAsync(task, taskCts.Token);
+                    if (task.Status == DownloadStatus.Completed)
+                    {
+                        await VerifyExpectedChecksumIfSetAsync(task);
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
-                // Normal pause / cancel
+                if (task.IsFtp)
+                {
+                    task.Status = DownloadStatus.Paused;
+                    task.SpeedBytesPerSec = 0;
+                    task.EstimatedTimeRemaining = null;
+                }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Engine handles failure event and status
+                if (task.IsFtp)
+                {
+                    task.Status = DownloadStatus.Failed;
+                    task.ErrorMessage = ex.Message;
+                    task.SpeedBytesPerSec = 0;
+                    task.EstimatedTimeRemaining = null;
+                    TaskFailed?.Invoke(this, (task, ex));
+                    TaskStatusChanged?.Invoke(this, task);
+                }
             }
             finally
             {
@@ -406,6 +503,20 @@ public class DownloadQueueManager : IDownloadQueueManager
         });
     }
 
+    private static async Task VerifyExpectedChecksumIfSetAsync(DownloadTask task)
+    {
+        if (string.IsNullOrWhiteSpace(task.ExpectedChecksum) || !File.Exists(task.DestinationPath))
+            return;
+
+        var algo = ChecksumVerifier.ParseAlgorithm(task.ChecksumAlgorithm, task.ExpectedChecksum);
+        var result = await ChecksumVerifier.ComputeAndVerifyAsync(task.DestinationPath, algo, task.ExpectedChecksum);
+        if (result.Success)
+        {
+            task.ActualChecksum = result.ComputedHash;
+            task.ChecksumVerified = result.Matches;
+        }
+    }
+
     public async Task SaveStateAsync()
     {
         try
@@ -414,6 +525,13 @@ public class DownloadQueueManager : IDownloadQueueManager
             lock (_taskLock)
             {
                 tasksCopy = _tasks.ToList();
+            }
+
+            var store = GetOrCreateSqliteStore();
+            if (store != null)
+            {
+                store.SaveAll(tasksCopy);
+                return;
             }
 
             var filePath = _options.StateFilePath;
@@ -442,11 +560,20 @@ public class DownloadQueueManager : IDownloadQueueManager
     {
         try
         {
-            var filePath = _options.StateFilePath;
-            if (!File.Exists(filePath)) return;
+            List<DownloadTask>? loadedTasks = null;
+            var store = GetOrCreateSqliteStore();
+            if (store != null)
+            {
+                loadedTasks = store.LoadAll(_options.StateFilePath);
+            }
+            else
+            {
+                var filePath = _options.StateFilePath;
+                if (!File.Exists(filePath)) return;
 
-            await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
-            var loadedTasks = await JsonSerializer.DeserializeAsync<List<DownloadTask>>(stream, JsonOptions);
+                await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+                loadedTasks = await JsonSerializer.DeserializeAsync<List<DownloadTask>>(stream, JsonOptions);
+            }
 
             if (loadedTasks != null)
             {
@@ -455,7 +582,6 @@ public class DownloadQueueManager : IDownloadQueueManager
                     _tasks.Clear();
                     foreach (var task in loadedTasks)
                     {
-                        // Any task that was active when app closed should be marked Paused
                         if (task.Status == DownloadStatus.Downloading)
                         {
                             task.Status = DownloadStatus.Paused;
@@ -470,7 +596,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
         catch
         {
-            // If json is corrupted or unreadable, ignore
+            // If database/json is corrupted or unreadable, ignore
         }
     }
 
@@ -492,6 +618,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             _engine.Dispose();
         }
 
+        _sqliteStore?.Dispose();
         GC.SuppressFinalize(this);
     }
 }

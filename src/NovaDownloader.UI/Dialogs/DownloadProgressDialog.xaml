@@ -141,6 +141,20 @@
                                            FontSize="11"
                                            ShowText="True"/>
 
+                <!-- Live Multi-Connection Segment Map -->
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Segments" Foreground="#64748B" FontSize="10.5" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <controls:SegmentMapControl x:Name="SegmentMap" Grid.Column="1" Height="10" Task="{Binding}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Foreground="#94A3B8" FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <Run Text="{Binding ActiveConnections, Mode=OneWay}"/><Run Text=" conn"/>
+                    </TextBlock>
+                </Grid>
+
                 <!-- Error Banner -->
                 <TextBlock x:Name="ErrorBanner" Text="{Binding ErrorMessage}" Foreground="#F87171" FontSize="11"
                            Margin="2,6,2,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding ErrorMessage}">
@@ -175,8 +189,12 @@
 
                     <Button x:Name="OpenFolderBtn" Grid.Column="1" Content="Folder"
                             Background="#0284C7" BorderBrush="#38BDF8" Foreground="#FFFFFF"
-                            Style="{StaticResource ActionBtn}" MinWidth="70"
+                            Style="{StaticResource ActionBtn}" MinWidth="64" Margin="0,0,8,0"
                             Click="OpenFolderButton_Click" ToolTip="Open output folder"/>
+
+                    <Button x:Name="RefreshUrlBtn" Grid.Column="2" Content="Refresh URL"
+                            Style="{StaticResource ActionBtn}" Padding="9,5" HorizontalAlignment="Left"
+                            Click="RefreshUrlButton_Click" ToolTip="Swap expired download link without losing progress"/>
 
                     <Button x:Name="CancelBtn" Grid.Column="3" Content="Cancel"
                             Style="{StaticResource ActionBtn}" MinWidth="72" Margin="0,0,8,0"

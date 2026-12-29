@@ -1,3 +1,4 @@
+using NovaDownloader.Media.Dash;
 using NovaDownloader.Media.Downloading;
 using NovaDownloader.Media.Hls;
 using NovaDownloader.Media.Models;
@@ -187,6 +188,31 @@ public sealed class MediaStreamPipeline : IMediaStreamPipeline
             MergeElapsed = mergeResult.Elapsed,
             UsedFfmpeg = mergeResult.UsedFfmpeg,
             SelectedQuality = selectedQualityName
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<MediaPipelineResult> DownloadDashStreamAsync(
+        string mpdUrl,
+        string outputPath,
+        Dictionary<string, string>? headers = null,
+        Action<int, int, long>? onProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        using var dash = new DashStreamDownloader();
+        var res = await dash.DownloadAsync(mpdUrl, outputPath, headers, onProgress, cancellationToken).ConfigureAwait(false);
+        sw.Stop();
+
+        long size = res.Success && File.Exists(outputPath) ? new FileInfo(outputPath).Length : 0;
+        return new MediaPipelineResult
+        {
+            Success = res.Success,
+            OutputPath = outputPath,
+            Error = res.Error,
+            OutputSizeBytes = size,
+            DownloadElapsed = sw.Elapsed,
+            UsedFfmpeg = true
         };
     }
 }

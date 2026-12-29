@@ -1,0 +1,65 @@
+<Window x:Class="NovaDownloader.UI.Dialogs.LanShareDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="LAN Share (Local Wi-Fi)"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="560" Height="440" MinWidth="480" MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        Background="#14161D" Foreground="#F1F5F9" FontFamily="Segoe UI">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Nova Send — Local Wi-Fi File &amp; Text Share" FontSize="15" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+            <TextBlock Text="Share files or text directly on your LAN. Open the URL below on your phone or another PC (no cloud, no account)."
+                       FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#181B24" BorderBrush="#262B38" BorderThickness="1" CornerRadius="7" Padding="10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ShareUrlText" Grid.Column="0" Text="Stopped" FontSize="14" FontWeight="Bold" Foreground="#22D3EE" VerticalAlignment="Center"/>
+                <Button x:Name="ToggleBtn" Grid.Column="1" Content="Start Sharing" Padding="12,5" Background="#0891B2" Foreground="#FFFFFF" BorderBrush="#22D3EE" Click="Toggle_Click"/>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,0,0,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBlock Text="Shared Files:" VerticalAlignment="Center" Foreground="#CBD5E1" Margin="0,0,10,0"/>
+                <Button Content="+ Add Files..." Padding="10,4" Background="#242836" Foreground="#F1F5F9" BorderBrush="#353B4E" Click="AddFiles_Click" Margin="0,0,6,0"/>
+                <Button Content="Clear" Padding="10,4" Background="#242836" Foreground="#F1F5F9" BorderBrush="#353B4E" Click="ClearFiles_Click"/>
+            </StackPanel>
+            <ListBox x:Name="FilesList" Grid.Row="1" Background="#13161E" Foreground="#E2E8F0" BorderBrush="#262B38"/>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Margin="0,0,0,10">
+            <TextBlock Text="Shared Text Snippet:" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+            <TextBox x:Name="SharedTextBox" Height="56" AcceptsReturn="True" TextWrapping="Wrap"
+                     Background="#1B1E28" Foreground="#F1F5F9" BorderBrush="#2E3342" Padding="6"
+                     TextChanged="SharedTextBox_TextChanged"/>
+        </StackPanel>
+
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="LogText" Grid.Column="0" Text="Idle" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Content="Close" Padding="14,6" Background="#242836" Foreground="#F1F5F9" BorderBrush="#353B4E" IsCancel="True"/>
+        </Grid>
+    </Grid>
+</Window>

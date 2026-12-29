@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using NovaDownloader.UI.Common;
+using NovaDownloader.UI.Services;
 
 namespace NovaDownloader.UI.Models;
 
@@ -22,6 +23,9 @@ public class ScheduleQueue : ViewModelBase
     private List<DayOfWeek> _daysOfWeek = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
     private bool _hasStopTime;
     private TimeSpan _stopTime = new(7, 0, 0);
+    private int _speedLimitKBps;
+    private PostQueueAction _postAction = PostQueueAction.None;
+    private string _postActionCommand = string.Empty;
     private bool _isRunning;
 
     public const string MainQueueId = "main";
@@ -112,6 +116,28 @@ public class ScheduleQueue : ViewModelBase
             if (SetProperty(ref _stopTime, value))
                 OnPropertyChanged(nameof(ScheduleSummary));
         }
+    }
+
+    public int SpeedLimitKBps
+    {
+        get => _speedLimitKBps;
+        set
+        {
+            if (SetProperty(ref _speedLimitKBps, Math.Max(0, value)))
+                OnPropertyChanged(nameof(ScheduleSummary));
+        }
+    }
+
+    public PostQueueAction PostAction
+    {
+        get => _postAction;
+        set => SetProperty(ref _postAction, value);
+    }
+
+    public string PostActionCommand
+    {
+        get => _postActionCommand;
+        set => SetProperty(ref _postActionCommand, value ?? string.Empty);
     }
 
     [JsonIgnore]

@@ -49,7 +49,8 @@ public static class HostInstaller
             description = HostDescription,
             path = exePath,
             type = "stdio",
-            allowed_origins = allowedOrigins ?? DefaultAllowedOrigins
+            allowed_origins = allowedOrigins ?? DefaultAllowedOrigins,
+            allowed_extensions = new[] { "novadownloader@novadownloader.local" }
         };
 
         var json = JsonSerializer.Serialize(manifestData, new JsonSerializerOptions
@@ -86,7 +87,8 @@ public static class HostInstaller
                 @"Software\Opera Software\Opera Stable\NativeMessagingHosts\" + HostName,
                 @"Software\Opera Software\Opera GX Stable\NativeMessagingHosts\" + HostName,
                 @"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\" + HostName,
-                @"Software\Vivaldi\NativeMessagingHosts\" + HostName
+                @"Software\Vivaldi\NativeMessagingHosts\" + HostName,
+                @"Software\Mozilla\NativeMessagingHosts\" + HostName
             };
 
             foreach (var subKeyPath in targets)
@@ -122,7 +124,8 @@ public static class HostInstaller
                 @"Software\Opera Software\Opera Stable\NativeMessagingHosts\" + HostName,
                 @"Software\Opera Software\Opera GX Stable\NativeMessagingHosts\" + HostName,
                 @"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\" + HostName,
-                @"Software\Vivaldi\NativeMessagingHosts\" + HostName
+                @"Software\Vivaldi\NativeMessagingHosts\" + HostName,
+                @"Software\Mozilla\NativeMessagingHosts\" + HostName
             };
 
             foreach (var subKeyPath in targets)

@@ -101,9 +101,27 @@
                             <TextBlock x:Name="SummaryText" FontSize="11.5" Foreground="#34D399" Margin="0,3,0,0"/>
                             <TextBlock Text="{Binding DestinationPath}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis"
                                        ToolTip="{Binding DestinationPath}" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="VerifyStatusText" FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Grid>
                 </Border>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="HashAlgoCombo" Grid.Column="0" Width="78" Height="26" SelectedIndex="0" Margin="0,0,6,0">
+                        <ComboBoxItem Content="SHA-256"/>
+                        <ComboBoxItem Content="SHA-1"/>
+                        <ComboBoxItem Content="MD5"/>
+                    </ComboBox>
+                    <TextBox x:Name="ExpectedHashBox" Grid.Column="1" Height="26" Background="#1B1E28" Foreground="#F1F5F9"
+                             BorderBrush="#2E3342" Padding="6,3" FontSize="11" VerticalContentAlignment="Center"
+                             ToolTip="Optional expected checksum to compare"/>
+                    <Button x:Name="VerifyBtn" Grid.Column="2" Content="Verify Hash" Style="{StaticResource DoneBtn}"
+                            Padding="10,4" Margin="6,0,0,0" FontSize="11" Click="VerifyHashButton_Click"/>
+                </Grid>
             </StackPanel>
 
             <!-- Footer Actions -->

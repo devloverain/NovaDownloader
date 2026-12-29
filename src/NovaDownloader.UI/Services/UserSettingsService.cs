@@ -36,6 +36,26 @@ public class UserSettings
     public string CustomYtDlpPath { get; set; } = string.Empty;
     public string CustomFfmpegPath { get; set; } = string.Empty;
 
+    public bool EnableClipboardMonitor { get; set; } = false;
+    public bool EnableAntivirusScan { get; set; } = false;
+    public string CustomAntivirusPath { get; set; } = string.Empty;
+    public string CustomAntivirusArgs { get; set; } = "\"{file}\"";
+
+    public bool YtDlpEmbedSubtitles { get; set; } = false;
+    public bool YtDlpEmbedChapters { get; set; } = false;
+    public bool YtDlpSponsorBlock { get; set; } = false;
+
+    public bool LightTheme { get; set; } = false;
+    public string AccentColorHex { get; set; } = "#22D3EE";
+    public string LanguageCode { get; set; } = "en";
+
+    public string HuggingFaceToken { get; set; } = string.Empty;
+    public string HuggingFaceMirror { get; set; } = "https://huggingface.co";
+
+    public bool EnableLocalMcpServer { get; set; } = false;
+    public int LocalMcpPort { get; set; } = 47821;
+    public string LocalMcpToken { get; set; } = string.Empty;
+
     public string DefaultDownloadFolder { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         "Downloads");

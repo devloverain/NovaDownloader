@@ -45,4 +45,11 @@ public interface IMediaStreamPipeline
         HlsDownloadOptions? options = null,
         IProgress<HlsDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default);
+
+    Task<MediaPipelineResult> DownloadDashStreamAsync(
+        string mpdUrl,
+        string outputPath,
+        Dictionary<string, string>? headers = null,
+        Action<int, int, long>? onProgress = null,
+        CancellationToken cancellationToken = default);
 }

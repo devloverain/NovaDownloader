@@ -245,11 +245,25 @@ public static class YtDlpService
                 var formatArgs = q switch
                 {
                     "mp3" or "audio" => "-x --audio-format mp3 --audio-quality 0",
+                    "8k" or "4320p" or "4320" => "-f \"bv*[height<=4320]+ba/b[height<=4320]/b\" --merge-output-format mp4",
+                    "4k" or "2160p" or "2160" => "-f \"bv*[height<=2160]+ba/b[height<=2160]/b\" --merge-output-format mp4",
+                    "2k" or "1440p" or "1440" => "-f \"bv*[height<=1440]+ba/b[height<=1440]/b\" --merge-output-format mp4",
                     "1080p" or "1080" => "-f \"bv*[height<=1080]+ba/b[height<=1080]/b\" --merge-output-format mp4",
                     "720p" or "720" => "-f \"bv*[height<=720]+ba/b[height<=720]/b\" --merge-output-format mp4",
                     "480p" or "480" => "-f \"bv*[height<=480]+ba/b[height<=480]/b\" --merge-output-format mp4",
                     _ => "-f \"bv*+ba/b\" --merge-output-format mp4"
                 };
+
+                var extras = new List<string>();
+                if (UserSettingsService.Current.YtDlpEmbedSubtitles)
+                    extras.Add("--write-subs --embed-subs --sub-langs \"en.*,fa,ar\"");
+                if (UserSettingsService.Current.YtDlpEmbedChapters)
+                    extras.Add("--embed-chapters");
+                if (UserSettingsService.Current.YtDlpSponsorBlock)
+                    extras.Add("--sponsorblock-remove default");
+                if (!string.IsNullOrWhiteSpace(task.Cookies))
+                    extras.Add($"--add-header \"Cookie: {task.Cookies.Replace("\"", "")}\"");
+                var extrasArg = extras.Count > 0 ? string.Join(' ', extras) + " " : string.Empty;
 
                 var ffmpegExe = FindFfmpegExe();
                 var ffmpegArg = !string.IsNullOrWhiteSpace(ffmpegExe)
@@ -257,7 +271,7 @@ public static class YtDlpService
                     : string.Empty;
 
                 var outputTemplate = Path.Combine(folder, baseTitle + ".%(ext)s");
-                var args = $"{formatArgs} {ffmpegArg}--continue --no-playlist --newline --progress-template \"download:NOVA|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s\" -o \"{outputTemplate}\" \"{task.Url}\"";
+                var args = $"{formatArgs} {extrasArg}{ffmpegArg}--continue --no-playlist --newline --progress-template \"download:NOVA|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s\" -o \"{outputTemplate}\" \"{task.Url}\"";
 
                 var psi = new ProcessStartInfo(ytDlpExe, args)
                 {

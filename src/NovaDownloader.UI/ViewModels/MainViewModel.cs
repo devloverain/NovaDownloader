@@ -5,6 +5,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using NovaDownloader.Core.Engine;
 using NovaDownloader.Core.Models;
 using NovaDownloader.Core.Queue;
 using NovaDownloader.Core.Utils;
@@ -23,6 +24,11 @@ public class MainViewModel : ViewModelBase, IDisposable
     private readonly IMediaStreamPipeline _mediaPipeline;
     private readonly IpcService _ipcService;
     private readonly QueueSchedulerService _schedulerService;
+    private readonly TorrentDownloader _torrentDownloader = new();
+    private readonly ClipboardMonitorService _clipboardMonitor = new();
+    private readonly LanShareService _lanShareService = new();
+    private readonly LocalMcpServer _mcpServer;
+    private MiniWindow? _miniWindow;
     private readonly DispatcherTimer _speedTimer;
     private readonly List<DownloadTask> _selectedTasks = [];
     private readonly HashSet<Guid> _trackedTaskIds = [];
@@ -110,6 +116,13 @@ public class MainViewModel : ViewModelBase, IDisposable
     public ICommand OpenFolderCommand { get; }
     public ICommand InstallExtensionCommand { get; }
     public ICommand SelectCategoryCommand { get; }
+    public ICommand OpenSiteGrabberCommand { get; }
+    public ICommand OpenPatternBatchCommand { get; }
+    public ICommand OpenHuggingFaceCommand { get; }
+    public ICommand OpenLanShareCommand { get; }
+    public ICommand ToggleMiniWindowCommand { get; }
+    public ICommand RefreshUrlCommand { get; }
+    public ICommand VerifyChecksumCommand { get; }
 
     public MainViewModel(IDownloadQueueManager queueManager, IMediaStreamPipeline mediaPipeline, IpcService ipcService)
     {
@@ -117,6 +130,17 @@ public class MainViewModel : ViewModelBase, IDisposable
         _mediaPipeline = mediaPipeline;
         _ipcService = ipcService;
         _schedulerService = new QueueSchedulerService(_queueManager, StartExternalOrMediaTaskAsync, msg => StatusText = msg);
+        _mcpServer = new LocalMcpServer(_queueManager, url =>
+            Application.Current?.Dispatcher.BeginInvoke(() => ShowDownloadFileInfoDialog(url)));
+
+        _clipboardMonitor.UrlDetected += detectedUrl =>
+            Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                StatusText = $"Clipboard detected URL: {detectedUrl}";
+                ShowDownloadFileInfoDialog(detectedUrl, fromBrowser: true);
+            });
+
+        ApplyRuntimeServicesFromSettings();
         _schedulerService.ScheduledTaskStarted += (_, task) =>
         {
             Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -180,7 +204,8 @@ public class MainViewModel : ViewModelBase, IDisposable
                 payload.Referer,
                 payload.UserAgent,
                 payload.Cookies,
-                fromBrowser: true);
+                fromBrowser: true,
+                headers: payload.Headers);
             UpdateCounts();
         };
 
@@ -218,6 +243,13 @@ public class MainViewModel : ViewModelBase, IDisposable
         OpenFolderCommand = new RelayCommand(p => ExecuteOpenFolder(p as DownloadTask));
         InstallExtensionCommand = new RelayCommand(ExecuteInstallExtension);
         SelectCategoryCommand = new RelayCommand(cat => SelectedCategory = cat?.ToString() ?? "All");
+        OpenSiteGrabberCommand = new RelayCommand(ExecuteOpenSiteGrabber);
+        OpenPatternBatchCommand = new RelayCommand(ExecuteOpenPatternBatch);
+        OpenHuggingFaceCommand = new RelayCommand(ExecuteOpenHuggingFace);
+        OpenLanShareCommand = new RelayCommand(ExecuteOpenLanShare);
+        ToggleMiniWindowCommand = new RelayCommand(ExecuteToggleMiniWindow);
+        RefreshUrlCommand = new RelayCommand(async p => await ExecuteRefreshUrlAsync(p as DownloadTask));
+        VerifyChecksumCommand = new RelayCommand(async p => await ExecuteVerifyChecksumAsync(p as DownloadTask));
 
         _speedTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _speedTimer.Tick += (s, e) =>
@@ -318,6 +350,22 @@ public class MainViewModel : ViewModelBase, IDisposable
         if (UserSettingsService.Current.PlaySoundOnComplete)
         {
             try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+        }
+
+        if (UserSettingsService.Current.EnableAntivirusScan
+            && !string.IsNullOrWhiteSpace(task.DestinationPath)
+            && File.Exists(task.DestinationPath))
+        {
+            _ = Task.Run(async () =>
+            {
+                var scan = await AntivirusService.ScanFileAsync(task.DestinationPath);
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    task.ScanStatus = scan.Summary;
+                    if (scan.Scanned && !scan.Clean)
+                        StatusText = $"Antivirus WARNING for {task.FileName}: {scan.Summary}";
+                });
+            });
         }
 
         if (UserSettingsService.Current.AutoExtractArchives
@@ -444,7 +492,9 @@ public class MainViewModel : ViewModelBase, IDisposable
         string? referer = null,
         string? userAgent = null,
         string? cookies = null,
-        bool fromBrowser = false)
+        bool fromBrowser = false,
+        Dictionary<string, string>? headers = null,
+        string? expectedChecksum = null)
     {
         var preferredQueueId = SelectedCategory.StartsWith("Queue:", StringComparison.OrdinalIgnoreCase)
             ? SelectedCategory["Queue:".Length..]
@@ -505,12 +555,67 @@ public class MainViewModel : ViewModelBase, IDisposable
             if (ytTask != null)
             {
                 ytTask.QueueId = queueId;
+                ytTask.Cookies = cookies;
                 if (activeScreen != null) _taskTargetScreens[ytTask.Id] = activeScreen;
                 _ = _queueManager.SaveStateAsync();
                 if (startNow)
                     OpenProgressDialog(ytTask, targetScreen: activeScreen);
                 else
                     StatusText = $"Scheduled in '{_schedulerService.GetQueueOrDefault(queueId).Name}': {ytTask.FileName}";
+            }
+            return;
+        }
+
+        // BitTorrent / Magnet links
+        if (targetUrl.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase)
+            || targetUrl.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase))
+        {
+            var torrentTask = new DownloadTask
+            {
+                Url = targetUrl,
+                DestinationPath = destPath,
+                FileName = Path.GetFileName(destPath),
+                Status = startNow ? DownloadStatus.Downloading : DownloadStatus.Paused,
+                IsExternalManaged = true,
+                Category = category,
+                QueueId = queueId,
+                Description = string.IsNullOrWhiteSpace(desc) ? "BitTorrent" : desc
+            };
+            _queueManager.AddTask(torrentTask);
+            if (activeScreen != null) _taskTargetScreens[torrentTask.Id] = activeScreen;
+            if (startNow)
+            {
+                OpenProgressDialog(torrentTask, targetScreen: activeScreen);
+                StartTorrentDownload(torrentTask);
+            }
+            return;
+        }
+
+        // MPEG-DASH (.mpd) streams
+        var isDash = targetUrl.Contains(".mpd", StringComparison.OrdinalIgnoreCase)
+            || (mimeType?.Contains("dash+xml", StringComparison.OrdinalIgnoreCase) == true);
+        if (isDash)
+        {
+            if (destPath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase))
+                destPath = Path.ChangeExtension(destPath, ".mp4");
+
+            var dashTask = new DownloadTask
+            {
+                Url = targetUrl,
+                DestinationPath = destPath,
+                FileName = Path.GetFileName(destPath),
+                Status = startNow ? DownloadStatus.Downloading : DownloadStatus.Paused,
+                IsExternalManaged = true,
+                Category = category,
+                QueueId = queueId,
+                Description = string.IsNullOrWhiteSpace(desc) ? "DASH Stream" : desc
+            };
+            _queueManager.AddTask(dashTask);
+            if (activeScreen != null) _taskTargetScreens[dashTask.Id] = activeScreen;
+            if (startNow)
+            {
+                OpenProgressDialog(dashTask, targetScreen: activeScreen);
+                StartDashDownload(dashTask, referer, userAgent, cookies);
             }
             return;
         }
@@ -550,18 +655,28 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         _ = Task.Run(async () =>
         {
-            var task = await _queueManager.AddTaskAsync(
-                targetUrl,
-                destPath,
-                Path.GetFileName(destPath),
-                startImmediately: startNow,
-                queueId: queueId);
+            var task = new DownloadTask
+            {
+                Id = Guid.NewGuid(),
+                Url = targetUrl,
+                DestinationPath = destPath,
+                FileName = Path.GetFileName(destPath),
+                QueueId = string.IsNullOrWhiteSpace(queueId) ? ScheduleQueue.MainQueueId : queueId,
+                Status = startNow ? DownloadStatus.Pending : DownloadStatus.Paused,
+                CreatedAt = DateTimeOffset.UtcNow,
+                Category = category,
+                Description = string.IsNullOrWhiteSpace(desc) ? null : desc,
+                Referer = referer,
+                UserAgent = userAgent,
+                Cookies = cookies,
+                Headers = headers,
+                ExpectedChecksum = expectedChecksum
+            };
+
+            _queueManager.AddTask(task);
 
             Application.Current?.Dispatcher.Invoke(() =>
             {
-                task.Category = category;
-                if (!string.IsNullOrWhiteSpace(desc))
-                    task.Description = desc;
                 if (activeScreen != null) _taskTargetScreens[task.Id] = activeScreen;
                 _ = _queueManager.SaveStateAsync();
 
@@ -764,7 +879,8 @@ public class MainViewModel : ViewModelBase, IDisposable
             task,
             t => ExecutePauseAsync(t),
             t => ExecuteResumeAsync(t),
-            t => ExecuteCancelAsync(t));
+            t => ExecuteCancelAsync(t),
+            (t, newUrl) => _queueManager.RefreshTaskUrlAsync(t.Id, newUrl));
 
         _openProgressDialogs[task.Id] = dlg;
         dlg.Closed += (_, _) => _openProgressDialogs.Remove(task.Id);
@@ -796,7 +912,9 @@ public class MainViewModel : ViewModelBase, IDisposable
         var targets = GetTargetTasks(task);
         foreach (var t in targets)
         {
-            if (t.IsExternalManaged)
+            if (t.IsTorrent)
+                await _torrentDownloader.PauseAsync(t.Id);
+            else if (t.IsExternalManaged)
                 YtDlpService.PauseDownload(t.Id);
 
             await _queueManager.PauseTaskAsync(t.Id);
@@ -813,6 +931,18 @@ public class MainViewModel : ViewModelBase, IDisposable
         var targets = GetTargetTasks(task).Where(t => t.Status != DownloadStatus.Completed).ToList();
         foreach (var t in targets)
         {
+            if (t.IsTorrent)
+            {
+                t.IsExternalManaged = true;
+                StartTorrentDownload(t);
+                continue;
+            }
+            if (t.Url.Contains(".mpd", StringComparison.OrdinalIgnoreCase))
+            {
+                t.IsExternalManaged = true;
+                StartDashDownload(t, t.Referer, t.UserAgent, t.Cookies);
+                continue;
+            }
             if (t.IsExternalManaged || YtDlpService.IsSupportedVideoPage(t.Url))
             {
                 t.IsExternalManaged = true;
@@ -860,7 +990,9 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         foreach (var t in targets)
         {
-            if (t.IsExternalManaged)
+            if (t.IsTorrent)
+                await _torrentDownloader.RemoveAsync(t.Id);
+            else if (t.IsExternalManaged)
                 YtDlpService.PauseDownload(t.Id);
 
             if (_openProgressDialogs.TryGetValue(t.Id, out var dlg) && dlg.IsVisible)
@@ -1009,6 +1141,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             UserSettingsService.ApplyToDownloaderOptions(_queueManager.Options);
             _queueManager.MaxConcurrentDownloads = dialog.MaxConcurrentDownloads;
             _queueManager.RefreshNetworkClient();
+            ApplyRuntimeServicesFromSettings();
             StatusText = $"Options saved (Concurrent: {_queueManager.MaxConcurrentDownloads}, Segments: {_queueManager.Options.DefaultSegments}).";
         }
     }
@@ -1038,10 +1171,283 @@ public class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private void ApplyRuntimeServicesFromSettings()
+    {
+        var s = UserSettingsService.Current;
+        ThemeService.ApplyTheme(s.LightTheme, s.AccentColorHex);
+        _clipboardMonitor.IsEnabled = s.EnableClipboardMonitor;
+
+        if (s.EnableLocalMcpServer)
+        {
+            if (!_mcpServer.IsRunning || _mcpServer.Port != s.LocalMcpPort || _mcpServer.BearerToken != s.LocalMcpToken)
+                _mcpServer.Start(s.LocalMcpPort, s.LocalMcpToken);
+        }
+        else if (_mcpServer.IsRunning)
+        {
+            _mcpServer.Stop();
+        }
+    }
+
+    private void StartTorrentDownload(DownloadTask torrentTask)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _torrentDownloader.DownloadAsync(torrentTask, updated =>
+                {
+                    Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        if (updated.Status == DownloadStatus.Completed)
+                        {
+                            StatusText = $"Torrent completed: {updated.FileName}";
+                            _ = _queueManager.SaveStateAsync();
+                        }
+                    });
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    torrentTask.Status = DownloadStatus.Paused;
+                    _ = _queueManager.SaveStateAsync();
+                });
+            }
+            catch (Exception ex)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    torrentTask.Status = DownloadStatus.Failed;
+                    torrentTask.ErrorMessage = ex.Message;
+                    StatusText = $"Torrent failed: {ex.Message}";
+                    _ = _queueManager.SaveStateAsync();
+                });
+            }
+        });
+    }
+
+    private void StartDashDownload(DownloadTask dashTask, string? referer = null, string? userAgent = null, string? cookies = null)
+    {
+        var headers = new Dictionary<string, string>();
+        if (!string.IsNullOrWhiteSpace(referer)) headers["Referer"] = referer;
+        if (!string.IsNullOrWhiteSpace(userAgent)) headers["User-Agent"] = userAgent;
+        if (!string.IsNullOrWhiteSpace(cookies)) headers["Cookie"] = cookies;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var res = await _mediaPipeline.DownloadDashStreamAsync(dashTask.Url, dashTask.DestinationPath, headers, (done, total, bytes) =>
+                {
+                    Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        dashTask.DownloadedBytes = bytes;
+                        if (dashTask.TotalBytes < bytes) dashTask.TotalBytes = bytes;
+                    });
+                });
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    if (res.Success)
+                    {
+                        dashTask.TotalBytes = res.OutputSizeBytes;
+                        dashTask.DownloadedBytes = res.OutputSizeBytes;
+                        dashTask.CompletedAt = DateTimeOffset.UtcNow;
+                        dashTask.Status = DownloadStatus.Completed;
+                        StatusText = $"DASH stream saved: {dashTask.FileName}";
+                    }
+                    else
+                    {
+                        dashTask.Status = DownloadStatus.Failed;
+                        dashTask.ErrorMessage = res.Error ?? "DASH download failed";
+                        StatusText = $"DASH failed: {dashTask.ErrorMessage}";
+                    }
+                    _ = _queueManager.SaveStateAsync();
+                });
+            }
+            catch (Exception ex)
+            {
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    dashTask.Status = DownloadStatus.Failed;
+                    dashTask.ErrorMessage = ex.Message;
+                    _ = _queueManager.SaveStateAsync();
+                });
+            }
+        });
+    }
+
+    private void ExecuteOpenSiteGrabber()
+    {
+        var dlg = new SiteGrabberDialog { Owner = Application.Current?.MainWindow };
+        if (dlg.ShowDialog() == true && dlg.SelectedUrls.Count > 0)
+        {
+            EnqueueUrlBatch(dlg.SelectedUrls, "Site Grabber", startImmediately: true);
+        }
+    }
+
+    private void ExecuteOpenPatternBatch()
+    {
+        var dlg = new PatternBatchDialog { Owner = Application.Current?.MainWindow };
+        if (dlg.ShowDialog() == true && dlg.ExpandedUrls.Count > 0)
+        {
+            EnqueueUrlBatch(dlg.ExpandedUrls, "Pattern Batch", startImmediately: !dlg.DownloadLater);
+        }
+    }
+
+    private void ExecuteOpenHuggingFace()
+    {
+        var dlg = new HuggingFaceDialog { Owner = Application.Current?.MainWindow };
+        if (dlg.ShowDialog() == true && dlg.SelectedFiles.Count > 0)
+        {
+            var token = UserSettingsService.Current.HuggingFaceToken;
+            Dictionary<string, string>? headers = string.IsNullOrWhiteSpace(token)
+                ? null
+                : new Dictionary<string, string> { ["Authorization"] = $"Bearer {token}" };
+
+            var folder = Path.Combine(UserSettingsService.Current.DefaultDownloadFolder, "Models");
+            Directory.CreateDirectory(folder);
+
+            foreach (var f in dlg.SelectedFiles)
+            {
+                var safeName = Path.GetFileName(f.FilePath);
+                var dest = UserSettingsService.ResolveDuplicatePath(Path.Combine(folder, safeName));
+                var task = new DownloadTask
+                {
+                    Url = f.DownloadUrl,
+                    DestinationPath = dest,
+                    FileName = Path.GetFileName(dest),
+                    TotalBytes = f.SizeBytes,
+                    Category = "General",
+                    Description = $"HF: {f.RepoId}",
+                    Headers = headers,
+                    ExpectedChecksum = f.Sha256,
+                    ChecksumAlgorithm = "sha256",
+                    Status = DownloadStatus.Pending
+                };
+                _queueManager.AddTask(task);
+            }
+            StatusText = $"Queued {dlg.SelectedFiles.Count} Hugging Face model file(s).";
+        }
+    }
+
+    private void ExecuteOpenLanShare()
+    {
+        var dlg = new LanShareDialog(_lanShareService) { Owner = Application.Current?.MainWindow };
+        dlg.ShowDialog();
+    }
+
+    private void ExecuteToggleMiniWindow()
+    {
+        if (_miniWindow == null)
+        {
+            _miniWindow = new MiniWindow(
+                () => (TotalSpeedBytesPerSec, ActiveCount),
+                url => ShowDownloadFileInfoDialog(url, fromBrowser: true),
+                () =>
+                {
+                    var win = Application.Current?.MainWindow;
+                    if (win != null) { win.Show(); win.WindowState = WindowState.Normal; win.Activate(); }
+                });
+        }
+
+        if (_miniWindow.IsVisible) _miniWindow.Hide();
+        else _miniWindow.Show();
+    }
+
+    private async Task ExecuteRefreshUrlAsync(DownloadTask? task)
+    {
+        task ??= SelectedTask;
+        if (task == null) return;
+        var input = Microsoft.VisualBasic.Interaction.InputBox(
+            "Paste the fresh download URL (must match file size):",
+            "Refresh Download Address",
+            task.Url);
+        if (string.IsNullOrWhiteSpace(input)) return;
+
+        try
+        {
+            var ok = await _queueManager.RefreshTaskUrlAsync(task.Id, input.Trim());
+            StatusText = ok ? $"Refreshed URL for {task.FileName}." : "Failed to probe the new URL.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Refresh URL Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task ExecuteVerifyChecksumAsync(DownloadTask? task)
+    {
+        task ??= SelectedTask;
+        if (task == null || string.IsNullOrWhiteSpace(task.DestinationPath) || !File.Exists(task.DestinationPath))
+        {
+            MessageBox.Show("Downloaded file not found on disk.", "Verify Checksum", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var expected = Microsoft.VisualBasic.Interaction.InputBox(
+            "Paste expected SHA-256 hash (or leave blank just to compute):",
+            "Verify Checksum",
+            task.ExpectedChecksum ?? string.Empty);
+
+        var algo = ChecksumVerifier.ParseAlgorithm(null, expected);
+        var res = await ChecksumVerifier.ComputeAndVerifyAsync(task.DestinationPath, algo, expected);
+        if (res.Success)
+        {
+            task.ActualChecksum = res.ComputedHash;
+            task.ChecksumVerified = res.Matches;
+            var msg = res.Matches switch
+            {
+                true => $"MATCH ✓\n\n{algo}: {res.ComputedHash}",
+                false => $"MISMATCH ✗\n\nExpected: {res.ExpectedHash}\nActual:   {res.ComputedHash}",
+                null => $"{algo}: {res.ComputedHash}"
+            };
+            MessageBox.Show(msg, "Checksum Verification", MessageBoxButton.OK,
+                res.Matches == false ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        }
+    }
+
+    private void EnqueueUrlBatch(IEnumerable<string> urls, string description, bool startImmediately)
+    {
+        int count = 0;
+        foreach (var rawUrl in urls)
+        {
+            try
+            {
+                var url = rawUrl.Trim();
+                var fileName = Path.GetFileName(Uri.TryCreate(url, UriKind.Absolute, out var u) ? Uri.UnescapeDataString(u.AbsolutePath) : url);
+                if (string.IsNullOrWhiteSpace(fileName)) fileName = $"file_{Guid.NewGuid():N}.bin";
+                var cat = UserSettingsService.DetectCategory(fileName, url);
+                var folder = UserSettingsService.GetPathForCategory(cat);
+                Directory.CreateDirectory(folder);
+                var dest = UserSettingsService.ResolveDuplicatePath(Path.Combine(folder, fileName));
+
+                var task = new DownloadTask
+                {
+                    Url = url,
+                    DestinationPath = dest,
+                    FileName = Path.GetFileName(dest),
+                    Category = cat,
+                    Description = description,
+                    Status = startImmediately ? DownloadStatus.Pending : DownloadStatus.Paused
+                };
+                _queueManager.AddTask(task);
+                count++;
+            }
+            catch { }
+        }
+        StatusText = $"Added {count} download(s) from {description}.";
+    }
+
     public void Dispose()
     {
         _speedTimer.Stop();
         _schedulerService.Dispose();
+        _clipboardMonitor.Dispose();
+        _lanShareService.Dispose();
+        _mcpServer.Dispose();
+        _torrentDownloader.Dispose();
+        _miniWindow?.Close();
         foreach (var task in _queueManager.Tasks)
         {
             task.PropertyChanged -= OnTrackedTaskPropertyChanged;

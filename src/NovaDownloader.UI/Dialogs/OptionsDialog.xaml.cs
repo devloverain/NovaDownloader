@@ -78,6 +78,26 @@ public partial class OptionsDialog : Window
         YtDlpPathBox.Text = settings.CustomYtDlpPath;
         FfmpegPathBox.Text = settings.CustomFfmpegPath;
         RefreshToolStatuses();
+
+        // Advanced
+        ClipboardMonitorCheckBox.IsChecked = settings.EnableClipboardMonitor;
+        AntivirusScanCheckBox.IsChecked = settings.EnableAntivirusScan;
+        CustomAvPathBox.Text = settings.CustomAntivirusPath;
+        YtDlpSubsCheckBox.IsChecked = settings.YtDlpEmbedSubtitles;
+        YtDlpChaptersCheckBox.IsChecked = settings.YtDlpEmbedChapters;
+        YtDlpSponsorBlockCheckBox.IsChecked = settings.YtDlpSponsorBlock;
+        LightThemeCheckBox.IsChecked = settings.LightTheme;
+        AccentCombo.ItemsSource = ThemeService.AccentPresets.Select(a => a.Name).ToList();
+        AccentCombo.SelectedItem = ThemeService.AccentPresets.FirstOrDefault(a =>
+            string.Equals(a.Hex, settings.AccentColorHex, StringComparison.OrdinalIgnoreCase)).Name ?? "Cyan";
+        LanguageCombo.ItemsSource = LocalizationService.Languages.Select(l => l.DisplayName).ToList();
+        LanguageCombo.SelectedIndex = Math.Max(0, LocalizationService.Languages.ToList()
+            .FindIndex(l => string.Equals(l.Code, settings.LanguageCode, StringComparison.OrdinalIgnoreCase)));
+        HfMirrorBox.Text = string.IsNullOrWhiteSpace(settings.HuggingFaceMirror) ? "https://huggingface.co" : settings.HuggingFaceMirror;
+        HfTokenBox.Text = settings.HuggingFaceToken;
+        EnableMcpCheckBox.IsChecked = settings.EnableLocalMcpServer;
+        McpPortBox.Text = settings.LocalMcpPort.ToString();
+        McpTokenBox.Text = string.IsNullOrWhiteSpace(settings.LocalMcpToken) ? Guid.NewGuid().ToString("N")[..24] : settings.LocalMcpToken;
     }
 
     private void NavTab_Checked(object sender, RoutedEventArgs e)
@@ -87,6 +107,8 @@ public partial class OptionsDialog : Window
         PanelFolders.Visibility = TabFolders.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelNetwork.Visibility = TabNetwork.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelTools.Visibility = TabTools.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (PanelAdvanced != null)
+            PanelAdvanced.Visibility = TabAdvanced.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void CategorySelectCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -401,6 +423,29 @@ public partial class OptionsDialog : Window
         s.CustomYtDlpPath = YtDlpPathBox.Text.Trim();
         s.CustomFfmpegPath = FfmpegPathBox.Text.Trim();
 
+        s.EnableClipboardMonitor = ClipboardMonitorCheckBox.IsChecked == true;
+        s.EnableAntivirusScan = AntivirusScanCheckBox.IsChecked == true;
+        s.CustomAntivirusPath = CustomAvPathBox.Text.Trim();
+        s.YtDlpEmbedSubtitles = YtDlpSubsCheckBox.IsChecked == true;
+        s.YtDlpEmbedChapters = YtDlpChaptersCheckBox.IsChecked == true;
+        s.YtDlpSponsorBlock = YtDlpSponsorBlockCheckBox.IsChecked == true;
+        s.LightTheme = LightThemeCheckBox.IsChecked == true;
+        if (AccentCombo.SelectedItem is string accentName)
+        {
+            var preset = ThemeService.AccentPresets.FirstOrDefault(a => a.Name == accentName);
+            if (!string.IsNullOrEmpty(preset.Hex)) s.AccentColorHex = preset.Hex;
+        }
+        if (LanguageCombo.SelectedIndex >= 0 && LanguageCombo.SelectedIndex < LocalizationService.Languages.Count)
+        {
+            s.LanguageCode = LocalizationService.Languages[LanguageCombo.SelectedIndex].Code;
+        }
+        s.HuggingFaceMirror = string.IsNullOrWhiteSpace(HfMirrorBox.Text) ? "https://huggingface.co" : HfMirrorBox.Text.Trim();
+        s.HuggingFaceToken = HfTokenBox.Text.Trim();
+        s.EnableLocalMcpServer = EnableMcpCheckBox.IsChecked == true;
+        if (int.TryParse(McpPortBox.Text.Trim(), out var mcpPort) && mcpPort is > 1024 and < 65536)
+            s.LocalMcpPort = mcpPort;
+        s.LocalMcpToken = McpTokenBox.Text.Trim();
+
         foreach (var kvp in _pendingCategoryPaths)
         {
             if (!string.IsNullOrWhiteSpace(kvp.Value))
@@ -414,6 +459,7 @@ public partial class OptionsDialog : Window
 
         UserSettingsService.Save();
         StartupService.SetEnabled(s.LaunchOnStartup, s.StartMinimizedOnStartup);
+        ThemeService.ApplyTheme(s.LightTheme, s.AccentColorHex);
 
         DialogResult = true;
         Close();

@@ -208,6 +208,19 @@ public class IpcService : IDisposable
                 });
             }
 
+            if (action == "CHECK_HEALTH")
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    status = "ok",
+                    version = "1.3.0",
+                    pipe = PipeName,
+                    activeDownloads = _queueManager.Tasks.Count(t => t.Status == DownloadStatus.Downloading),
+                    totalTasks = _queueManager.Tasks.Count,
+                    sqliteEnabled = _queueManager.Options.UseSqlitePersistence
+                });
+            }
+
             if (action == "SHOW_WINDOW")
             {
                 Application.Current?.Dispatcher.BeginInvoke(() => OnShowWindowRequested?.Invoke());
