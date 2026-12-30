@@ -15,7 +15,7 @@ dotnet publish "$root\src\NovaDownloader.UI\NovaDownloader.UI.csproj" `
 
 Write-Host "2/4 Publishing NovaDownloader.ExtensionHost (sharing runtime)..."
 dotnet publish "$root\src\NovaDownloader.ExtensionHost\NovaDownloader.ExtensionHost.csproj" `
-    -c Release -r win-x64 --self-contained false -o "$stageDir"
+    -c Release -r win-x64 --self-contained true -o "$stageDir"
 
 # Remove .pdb, xml doc, and non-English satellite resource folders to keep installer compact
 Get-ChildItem $stageDir -Include "*.pdb","*.xml" -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
