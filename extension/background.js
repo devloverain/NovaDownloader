@@ -473,10 +473,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
       }
 
-      // Fetch cookies for target URL so authenticated downloads work seamlessly
-      chrome.cookies.getAll({ url: targetUrl }, (cookies) => {
-        const cookieString = (cookies || [])
-          .map((c) => `${c.name}=${c.value}`)
+      // Fetch cookies for target URL (and root .youtube.com domain when on YouTube) so auth cookies are complete
+      (async () => {
+        const cookieMap = new Map();
+        try {
+          const urlCookies = await chrome.cookies.getAll({ url: targetUrl });
+          (urlCookies || []).forEach((c) => cookieMap.set(c.name, c.value));
+          if (/youtube\.com|youtu\.be/i.test(targetUrl)) {
+            const ytCookies = await chrome.cookies.getAll({ domain: "youtube.com" });
+            (ytCookies || []).forEach((c) => cookieMap.set(c.name, c.value));
+          }
+        } catch { }
+        const cookieString = Array.from(cookieMap.entries())
+          .map(([k, v]) => `${k}=${v}`)
           .join("; ");
 
         const payload = {
@@ -497,10 +506,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         console.log("[NovaDownloader] Forwarding download to native host:", payload.url);
 
-        sendNativeMessageAsync(payload).then((resp) => {
-          sendResponse(resp);
-        });
-      });
+        const resp = await sendNativeMessageAsync(payload);
+        sendResponse(resp);
+      })();
 
       return true; // Keep message channel open for async response
     }

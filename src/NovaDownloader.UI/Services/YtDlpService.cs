@@ -83,7 +83,8 @@ public static class YtDlpService
         Action<string>? onStatus = null,
         string? description = null,
         string? category = null,
-        bool startImmediately = true)
+        bool startImmediately = true,
+        string? cookies = null)
     {
         var ytDlpExe = FindYtDlpExe();
         if (ytDlpExe == null)
@@ -125,7 +126,8 @@ public static class YtDlpService
             IsExternalManaged = true,
             Quality = quality ?? "Best",
             Category = category ?? (isAudio ? "Music" : "Video"),
-            Description = string.IsNullOrWhiteSpace(description) ? $"YouTube ({quality ?? "Best"})" : description
+            Description = string.IsNullOrWhiteSpace(description) ? $"YouTube ({quality ?? "Best"})" : description,
+            Cookies = cookies
         };
 
         queueManager.AddTask(task);
@@ -231,7 +233,9 @@ public static class YtDlpService
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         Directory.CreateDirectory(folder);
 
-        var baseTitle = Path.GetFileNameWithoutExtension(task.DestinationPath);
+        var baseTitle = SanitizeFileName(Path.GetFileNameWithoutExtension(task.DestinationPath));
+        if (string.IsNullOrWhiteSpace(baseTitle))
+            baseTitle = "video_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
         var q = (task.Quality ?? "best").Trim().ToLowerInvariant();
         var cts = new CancellationTokenSource();
 
@@ -240,17 +244,18 @@ public static class YtDlpService
         _ = Task.Run(async () =>
         {
             Process? proc = null;
+            string? tempCookieFile = null;
             try
             {
                 var formatArgs = q switch
                 {
                     "mp3" or "audio" => "-x --audio-format mp3 --audio-quality 0",
-                    "8k" or "4320p" or "4320" => "-f \"bv*[height<=4320]+ba/b[height<=4320]/b\" --merge-output-format mp4",
-                    "4k" or "2160p" or "2160" => "-f \"bv*[height<=2160]+ba/b[height<=2160]/b\" --merge-output-format mp4",
-                    "2k" or "1440p" or "1440" => "-f \"bv*[height<=1440]+ba/b[height<=1440]/b\" --merge-output-format mp4",
-                    "1080p" or "1080" => "-f \"bv*[height<=1080]+ba/b[height<=1080]/b\" --merge-output-format mp4",
-                    "720p" or "720" => "-f \"bv*[height<=720]+ba/b[height<=720]/b\" --merge-output-format mp4",
-                    "480p" or "480" => "-f \"bv*[height<=480]+ba/b[height<=480]/b\" --merge-output-format mp4",
+                    "8k" or "4320p" or "4320" => "-f \"bv*[height<=4320]+ba/bv*+ba/b[height<=4320]/b\" --merge-output-format mp4",
+                    "4k" or "2160p" or "2160" => "-f \"bv*[height<=2160]+ba/bv*+ba/b[height<=2160]/b\" --merge-output-format mp4",
+                    "2k" or "1440p" or "1440" => "-f \"bv*[height<=1440]+ba/bv*+ba/b[height<=1440]/b\" --merge-output-format mp4",
+                    "1080p" or "1080" => "-f \"bv*[height<=1080]+ba/bv*+ba/b[height<=1080]/b\" --merge-output-format mp4",
+                    "720p" or "720" => "-f \"bv*[height<=720]+ba/bv*+ba/b[height<=720]/b\" --merge-output-format mp4",
+                    "480p" or "480" => "-f \"bv*[height<=480]+ba/bv*+ba/b[height<=480]/b\" --merge-output-format mp4",
                     _ => "-f \"bv*+ba/b\" --merge-output-format mp4"
                 };
 
@@ -261,8 +266,20 @@ public static class YtDlpService
                     extras.Add("--embed-chapters");
                 if (UserSettingsService.Current.YtDlpSponsorBlock)
                     extras.Add("--sponsorblock-remove default");
+
+                // Write browser cookies to a temporary Netscape cookies.txt file (replaces deprecated --add-header Cookie)
                 if (!string.IsNullOrWhiteSpace(task.Cookies))
-                    extras.Add($"--add-header \"Cookie: {task.Cookies.Replace("\"", "")}\"");
+                {
+                    tempCookieFile = WriteNetscapeCookiesFile(task.Url, task.Cookies);
+                    if (tempCookieFile != null)
+                        extras.Add($"--cookies \"{tempCookieFile}\"");
+                }
+
+                // Enable Node/Deno JS runtime automatically if available so modern YouTube formats resolve cleanly
+                var jsRuntimeArg = DetectJsRuntimeArg();
+                if (!string.IsNullOrWhiteSpace(jsRuntimeArg))
+                    extras.Add(jsRuntimeArg);
+
                 var extrasArg = extras.Count > 0 ? string.Join(' ', extras) + " " : string.Empty;
 
                 var ffmpegExe = FindFfmpegExe();
@@ -292,7 +309,7 @@ public static class YtDlpService
                 long lastUiUpdateTick = 0;
                 var uiThrottleTicks = (long)(Stopwatch.Frequency * 0.45); // 450ms calm readout cadence
 
-                proc.OutputDataReceived += (_, e) =>
+                DataReceivedEventHandler outputHandler = (_, e) =>
                 {
                     if (string.IsNullOrEmpty(e.Data)) return;
                     if (!e.Data.StartsWith("NOVA|", StringComparison.Ordinal)) return;
@@ -379,7 +396,7 @@ public static class YtDlpService
                     });
                 };
 
-                proc.ErrorDataReceived += (_, e) =>
+                DataReceivedEventHandler errorHandler = (_, e) =>
                 {
                     if (!string.IsNullOrWhiteSpace(e.Data))
                     {
@@ -390,11 +407,69 @@ public static class YtDlpService
                     }
                 };
 
+                proc.OutputDataReceived += outputHandler;
+                proc.ErrorDataReceived += errorHandler;
+
+                LogYtDlp($"START [{task.Id}] url={task.Url} q={q} hasCookies={tempCookieFile != null} jsRuntime={jsRuntimeArg ?? "none"}");
+
                 proc.Start();
                 ActiveProcesses[task.Id] = (proc, cts);
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
                 await proc.WaitForExitAsync(cts.Token);
+
+                // Automatic fallback retry if requested format was unavailable
+                if (proc.ExitCode != 0 && !cts.IsCancellationRequested && task.Status != DownloadStatus.Paused)
+                {
+                    string? firstErr;
+                    lock (errorLines)
+                    {
+                        firstErr = string.Join(" ", errorLines);
+                    }
+
+                    LogYtDlp($"EXIT [{task.Id}] code={proc.ExitCode} err={firstErr}");
+
+                    bool isFormatErr = firstErr.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase)
+                                    || firstErr.Contains("Only images are available", StringComparison.OrdinalIgnoreCase);
+
+                    if (isFormatErr)
+                    {
+                        errorLines.Clear();
+                        proc.Dispose();
+
+                        var fallbackFormat = (q == "mp3" || q == "audio")
+                            ? "-x --audio-format mp3 --audio-quality 0"
+                            : "-f \"bv*+ba/b\" --merge-output-format mp4";
+                        var retryArgs = $"{fallbackFormat} --extractor-args \"youtube:player_client=visionos,android_vr,web\" {extrasArg}{ffmpegArg}--continue --no-playlist --newline --progress-template \"download:NOVA|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s\" -o \"{outputTemplate}\" \"{task.Url}\"";
+
+                        LogYtDlp($"RETRY [{task.Id}] fallback format with player_client=visionos,android_vr,web");
+
+                        proc = new Process
+                        {
+                            StartInfo = new ProcessStartInfo(ytDlpExe, retryArgs)
+                            {
+                                UseShellExecute = false,
+                                CreateNoWindow = true,
+                                RedirectStandardOutput = true,
+                                RedirectStandardError = true
+                            }
+                        };
+                        proc.OutputDataReceived += outputHandler;
+                        proc.ErrorDataReceived += errorHandler;
+                        proc.Start();
+                        ActiveProcesses[task.Id] = (proc, cts);
+                        proc.BeginOutputReadLine();
+                        proc.BeginErrorReadLine();
+                        await proc.WaitForExitAsync(cts.Token);
+
+                        if (proc.ExitCode != 0)
+                        {
+                            string? retryErr;
+                            lock (errorLines) { retryErr = string.Join(" ", errorLines); }
+                            LogYtDlp($"RETRY_EXIT [{task.Id}] code={proc.ExitCode} err={retryErr}");
+                        }
+                    }
+                }
 
                 ActiveProcesses.TryRemove(task.Id, out _);
 
@@ -477,14 +552,74 @@ public static class YtDlpService
             {
                 proc?.Dispose();
                 cts.Dispose();
+                if (!string.IsNullOrWhiteSpace(tempCookieFile))
+                {
+                    try { if (File.Exists(tempCookieFile)) File.Delete(tempCookieFile); } catch { }
+                }
             }
         });
+    }
+
+    private static string? DetectJsRuntimeArg()
+    {
+        var pathDirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator);
+        foreach (var runtime in new[] { ("deno", "deno.exe"), ("node", "node.exe") })
+        {
+            foreach (var dir in pathDirs)
+            {
+                var d = dir.Trim();
+                if (string.IsNullOrWhiteSpace(d)) continue;
+                var candidate = Path.Combine(d, runtime.Item2);
+                if (File.Exists(candidate))
+                    return $"--js-runtimes \"{runtime.Item1}:{candidate}\"";
+            }
+        }
+        return null;
+    }
+
+    private static string? WriteNetscapeCookiesFile(string targetUrl, string cookieHeader)
+    {
+        if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri))
+            return null;
+
+        var host = uri.Host.ToLowerInvariant();
+        if (host.StartsWith("www.")) host = host[4..];
+        var domain = host.Contains('.') ? "." + host : host;
+        var expiry = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+
+        var lines = new List<string> { "# Netscape HTTP Cookie File" };
+        foreach (var pair in cookieHeader.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = pair.IndexOf('=');
+            if (eq <= 0) continue;
+            var name = pair[..eq].Trim();
+            var value = pair[(eq + 1)..].Trim();
+            if (string.IsNullOrEmpty(name)) continue;
+            lines.Add($"{domain}\tTRUE\t/\tTRUE\t{expiry}\t{name}\t{value}");
+        }
+
+        if (lines.Count <= 1) return null;
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"nova_cookies_{Guid.NewGuid():N}.txt");
+        File.WriteAllLines(tempFile, lines);
+        return tempFile;
+    }
+
+    private static void LogYtDlp(string message)
+    {
+        try
+        {
+            var logDir = Path.Combine(UserSettingsService.AppDataDirectory, "Logs");
+            Directory.CreateDirectory(logDir);
+            File.AppendAllText(Path.Combine(logDir, "ytdlp.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+        }
+        catch { }
     }
 
     private static string SanitizeFileName(string name)
     {
         foreach (var c in Path.GetInvalidFileNameChars())
             name = name.Replace(c, '_');
-        return name.Trim();
+        return name.Trim().TrimEnd('.', ' ');
     }
 }

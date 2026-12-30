@@ -550,7 +550,8 @@ public class MainViewModel : ViewModelBase, IDisposable
                 msg => StatusText = msg,
                 desc,
                 category,
-                startNow);
+                startNow,
+                cookies);
 
             if (ytTask != null)
             {
