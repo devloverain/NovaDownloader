@@ -26,6 +26,117 @@ const MEDIA_MIME_PREFIXES = [
 
 // In-memory cache of detected media per tab: tabId -> Map(url -> mediaItem)
 const tabMediaStore = new Map();
+const tabLastPageKey = new Map();
+let altBypassUntil = 0;
+
+/**
+ * Context Menus (Right-click actions)
+ */
+function setupContextMenus() {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "nova-download-target",
+      title: "Download with NovaDownloader",
+      contexts: ["link", "video", "audio", "image"]
+    });
+    chrome.contextMenus.create({
+      id: "nova-sep",
+      type: "separator",
+      contexts: ["page"]
+    });
+    chrome.contextMenus.create({
+      id: "nova-download-all-links",
+      title: "Download all links with NovaDownloader",
+      contexts: ["page"]
+    });
+    chrome.contextMenus.create({
+      id: "nova-download-all-images",
+      title: "Download all images with NovaDownloader",
+      contexts: ["page"]
+    });
+    chrome.contextMenus.create({
+      id: "nova-download-all-videos",
+      title: "Download all videos with NovaDownloader",
+      contexts: ["page"]
+    });
+  });
+}
+
+chrome.runtime.onInstalled.addListener(setupContextMenus);
+chrome.runtime.onStartup.addListener(setupContextMenus);
+
+if (chrome.contextMenus) {
+  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+    if (info.menuItemId === "nova-download-target") {
+      const targetUrl = info.linkUrl || info.srcUrl || "";
+      if (!targetUrl || !/^https?:|^ftp:|^magnet:/i.test(targetUrl)) return;
+      const cookies = await chrome.cookies.getAll({ url: targetUrl }).catch(() => []);
+      const cookieString = (cookies || []).map((c) => `${c.name}=${c.value}`).join("; ");
+      await sendNativeMessageAsync({
+        action: "DOWNLOAD_URL",
+        url: targetUrl,
+        filename: extractFilename(targetUrl),
+        cookies: cookieString,
+        userAgent: navigator.userAgent,
+        referer: info.pageUrl || (tab ? tab.url : ""),
+        pageTitle: tab ? tab.title : "",
+        pageUrl: info.pageUrl || (tab ? tab.url : "")
+      });
+      return;
+    }
+
+    if (!tab || !tab.id) return;
+    if (info.menuItemId === "nova-download-all-links"
+      || info.menuItemId === "nova-download-all-images"
+      || info.menuItemId === "nova-download-all-videos") {
+      const mode = info.menuItemId.replace("nova-download-all-", "");
+      try {
+        const [{ result: links }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [mode],
+          func: (scanMode) => {
+            const seen = new Set();
+            const out = [];
+            const push = (url, text) => {
+              if (!url || !/^https?:/i.test(url) || seen.has(url)) return;
+              seen.add(url);
+              out.push({ url, linkText: (text || "").trim().slice(0, 120) });
+            };
+            if (scanMode === "links") {
+              document.querySelectorAll("a[href]").forEach((a) => push(a.href, a.textContent));
+            } else if (scanMode === "images") {
+              document.querySelectorAll("img[src]").forEach((img) => push(img.currentSrc || img.src, img.alt || "image"));
+            } else if (scanMode === "videos") {
+              document.querySelectorAll("video, video source, a[href]").forEach((el) => {
+                const u = el.currentSrc || el.src || el.href || "";
+                if (/\.(mp4|mkv|webm|mov|m3u8|mpd)(\?|$)/i.test(u) || el.tagName === "VIDEO") {
+                  push(u, document.title);
+                }
+              });
+            }
+            return out.slice(0, 500);
+          }
+        });
+        if (Array.isArray(links) && links.length > 0) {
+          const cookies = await chrome.cookies.getAll({ url: tab.url || links[0].url }).catch(() => []);
+          const cookieString = (cookies || []).map((c) => `${c.name}=${c.value}`).join("; ");
+          await sendNativeMessageAsync({
+            action: "BATCH_DOWNLOAD_LINKS",
+            links,
+            pageUrl: tab.url || "",
+            pageTitle: tab.title || "",
+            referer: tab.url || "",
+            userAgent: navigator.userAgent,
+            cookies: cookieString
+          });
+        }
+      } catch (err) {
+        console.warn("[NovaDownloader] Context menu batch scan failed:", err);
+      }
+    }
+  });
+}
 
 // Load persistent state from session storage on worker startup
 chrome.storage.session.get(null).then((items) => {
@@ -314,6 +425,40 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       return true;
     }
 
+    case "SET_ALT_BYPASS": {
+      altBypassUntil = request.active ? Date.now() + 5000 : 0;
+      sendResponse({ status: "ok" });
+      return true;
+    }
+
+    case "GET_HOST_EXCLUDED": {
+      const host = (request.host || "").toLowerCase();
+      chrome.storage.local.get({ excludedHosts: [] }, (res) => {
+        const list = Array.isArray(res.excludedHosts) ? res.excludedHosts : [];
+        sendResponse({ excluded: !!host && list.includes(host) });
+      });
+      return true;
+    }
+
+    case "TOGGLE_EXCLUDE_HOST": {
+      const host = (request.host || "").toLowerCase();
+      chrome.storage.local.get({ excludedHosts: [] }, (res) => {
+        const list = Array.isArray(res.excludedHosts) ? res.excludedHosts : [];
+        const idx = list.indexOf(host);
+        let excluded = false;
+        if (idx >= 0) {
+          list.splice(idx, 1);
+        } else if (host) {
+          list.push(host);
+          excluded = true;
+        }
+        chrome.storage.local.set({ excludedHosts: list }, () => {
+          sendResponse({ excluded });
+        });
+      });
+      return true;
+    }
+
     case "CHECK_HOST": {
       sendNativeMessageAsync({ action: "PING" }).then((resp) => {
         sendResponse(resp);
@@ -407,24 +552,56 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.session.remove("tab_media_" + tabId).catch(() => {});
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === "loading" && changeInfo.url) {
-    // Page navigated to a new URL, clear media for tab
-    tabMediaStore.delete(tabId);
-    updateBadge(tabId);
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || (changeInfo.status === "loading" && tab?.url)) {
+    const rawUrl = changeInfo.url || tab.url || "";
+    try {
+      const parsed = new URL(rawUrl);
+      const pageKey = `${parsed.origin}${parsed.pathname}`;
+      const prev = tabLastPageKey.get(tabId);
+      if (prev && prev !== pageKey) {
+        tabMediaStore.delete(tabId);
+        updateBadge(tabId);
+      }
+      tabLastPageKey.set(tabId, pageKey);
+    } catch {
+      tabMediaStore.delete(tabId);
+      updateBadge(tabId);
+    }
   }
 });
 
 /**
  * Intercept standard browser downloads and hand off to NovaDownloader when enabled & online
+ * Hold Alt while clicking a link to bypass interception and use the browser downloader.
  */
 chrome.downloads.onCreated.addListener(async (downloadItem) => {
   try {
+    if (Date.now() < altBypassUntil) {
+      altBypassUntil = 0;
+      return;
+    }
+
     const url = downloadItem.finalUrl || downloadItem.url;
     if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
 
-    const settings = await chrome.storage.local.get({ autoIntercept: true });
+    const settings = await chrome.storage.local.get({
+      autoIntercept: true,
+      excludedHosts: [],
+      minInterceptBytes: 0
+    });
     if (!settings.autoIntercept) return;
+
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      const refHost = downloadItem.referrer ? new URL(downloadItem.referrer).hostname.toLowerCase() : "";
+      const excluded = Array.isArray(settings.excludedHosts) ? settings.excludedHosts : [];
+      if (excluded.includes(host) || (refHost && excluded.includes(refHost))) return;
+    } catch { }
+
+    if (settings.minInterceptBytes > 0 && downloadItem.fileSize > 0 && downloadItem.fileSize < settings.minInterceptBytes) {
+      return;
+    }
 
     const ping = await sendNativeMessageAsync({ action: "PING" });
     if (!ping || ping.status === "error") return;

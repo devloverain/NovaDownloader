@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NovaDownloader - Media & Stream Downloader",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAps9UXMwgkyellFOlsR0oZGh+ekhNhKyBhNjh3pw2elDk/TEBNDgQj/N7Jt+51uPN+/lxjS/MM60bfiBSssWXlwOr3ZTPfZsA6sjP9UWs80DhokFxHqTEaYheH5hPC6Nd+QItqBP2Mmjgddg2PhJFVDIiUSk57m2MI//EPK7bHhxUXq8a9Wxmq7oE/c8Of0tHfbhUc5J/Gy2bXzHayUc6V6cGUh+ERqi9JXsuI2/BTNYlHw/4LF9u3U0Ns0HWfOJ0TQCNrLnPpkYDR7LrPuOpBHRA91TRAm0LpDAobLT5D7y0EHR1fpjNPIMR8hquSVhyj8a7H2gJ0SfDQN0Qv7qeaQIDAQAB",
   "description": "Ultra-fast video, audio, and file download accelerator with native NovaDownloader desktop integration.",
   "permissions": [
@@ -12,8 +12,15 @@
     "storage",
     "activeTab",
     "scripting",
-    "cookies"
+    "cookies",
+    "contextMenus"
   ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "novadownloader@novadownloader.local",
+      "strict_min_version": "109.0"
+    }
+  },
   "host_permissions": [
     "<all_urls>"
   ],

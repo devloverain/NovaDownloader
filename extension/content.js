@@ -708,5 +708,19 @@
     }
   });
 
+  // Hold Alt while clicking a download link to temporarily bypass NovaDownloader capture
+  const notifyAltState = (active) => {
+    try {
+      chrome.runtime.sendMessage({ action: "SET_ALT_BYPASS", active: !!active });
+    } catch { }
+  };
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Alt") notifyAltState(true);
+  }, true);
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "Alt") notifyAltState(false);
+  }, true);
+  window.addEventListener("blur", () => notifyAltState(false));
+
   console.log("[NovaDownloader] Video detection & selection link grabber activated.");
 })();

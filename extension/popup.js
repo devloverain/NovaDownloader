@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const btnRescan = document.getElementById("btnRescan");
   const btnRefresh = document.getElementById("btnRefresh");
   const btnClear = document.getElementById("btnClear");
+  const btnExcludeSite = document.getElementById("btnExcludeSite");
   const chkAutoIntercept = document.getElementById("chkAutoIntercept");
 
   if (chkAutoIntercept) {
@@ -89,6 +90,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     tabTitleEl.textContent = currentTab.title || currentTab.url || "Current Page";
 
+    if (btnExcludeSite && currentTab.url) {
+      try {
+        const host = new URL(currentTab.url).hostname.toLowerCase();
+        chrome.runtime.sendMessage({ action: "GET_HOST_EXCLUDED", host }, (resp) => {
+          btnExcludeSite.textContent = resp?.excluded ? "Resume site" : "Pause site";
+          btnExcludeSite.style.color = resp?.excluded ? "#fbbf24" : "#818cf8";
+        });
+        btnExcludeSite.onclick = () => {
+          chrome.runtime.sendMessage({ action: "TOGGLE_EXCLUDE_HOST", host }, (resp) => {
+            btnExcludeSite.textContent = resp?.excluded ? "Resume site" : "Pause site";
+            btnExcludeSite.style.color = resp?.excluded ? "#fbbf24" : "#818cf8";
+          });
+        };
+      } catch { }
+    }
+
     chrome.runtime.sendMessage({ action: "GET_MEDIA", tabId: currentTab.id }, (response) => {
       detectedMedia = (response && response.mediaList) ? response.mediaList : [];
       renderMediaList(detectedMedia);
@@ -143,8 +160,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             ${SVG_DOWNLOAD}
             <span>Download</span>
           </button>
-          <button class="btn-copy" data-url="${escapeHtml(item.url)}" title="Copy stream URL">
-            Copy Link
+          ${!isAudio ? `<button class="btn-copy btn-mp3" title="Extract audio as MP3">MP3</button>` : ""}
+          <button class="btn-copy btn-copy-url" data-url="${escapeHtml(item.url)}" title="Copy stream URL">
+            Copy
           </button>
         </div>
       `;
@@ -155,12 +173,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         downloadItem(item, btnDownload);
       });
 
+      const btnMp3 = card.querySelector(".btn-mp3");
+      if (btnMp3) {
+        btnMp3.addEventListener("click", () => {
+          downloadItem({ ...item, quality: "mp3", filename: (item.title || "audio").replace(/\.[^.]+$/, "") + ".mp3" }, btnMp3);
+        });
+      }
+
       // Copy link action
-      const btnCopy = card.querySelector(".btn-copy");
+      const btnCopy = card.querySelector(".btn-copy-url");
       btnCopy.addEventListener("click", () => {
         navigator.clipboard.writeText(item.url);
         btnCopy.textContent = "Copied!";
-        setTimeout(() => (btnCopy.textContent = "Copy Link"), 1500);
+        setTimeout(() => (btnCopy.textContent = "Copy"), 1500);
       });
 
       mediaContainer.appendChild(card);
@@ -184,7 +209,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       mimeType: item.mimeType || "",
       pageTitle: currentTab ? currentTab.title : "",
       pageUrl: currentTab ? currentTab.url : "",
-      referer: currentTab ? currentTab.url : ""
+      referer: currentTab ? currentTab.url : "",
+      quality: item.quality || null
     };
 
     chrome.runtime.sendMessage(payload, (resp) => {

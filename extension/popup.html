@@ -419,10 +419,13 @@
 
   <!-- Footer -->
   <footer class="footer">
-    <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #cbd5e1;">
-      <input type="checkbox" id="chkAutoIntercept" checked style="accent-color: #6366f1; cursor: pointer;">
-      <span>Auto-intercept</span>
-    </label>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <label style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #cbd5e1;" title="Hold Alt while clicking any link to bypass">
+        <input type="checkbox" id="chkAutoIntercept" checked style="accent-color: #6366f1; cursor: pointer;">
+        <span>Auto-intercept</span>
+      </label>
+      <a id="btnExcludeSite" title="Exclude or re-enable capture on this domain">Pause site</a>
+    </div>
     <div>
       <a id="btnClear">Clear</a> &bull; 
       <a id="btnRefresh">Refresh</a>
